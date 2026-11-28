@@ -35,6 +35,12 @@ function describeEntry(entry: AdminAuditLogEntry): string {
         : 'secrets'
       return `${actor} updated ${gateway} credentials (${fields})`
     }
+    case 'default_gift_created':
+      return `${actor} added default gift "${entry.metadata.name_en ?? '?'}"`
+    case 'default_gift_updated':
+      return `${actor} edited default gift "${entry.metadata.name_en ?? '?'}"`
+    case 'default_gift_deleted':
+      return `${actor} deleted default gift "${entry.metadata.name_en ?? '?'}"`
     default:
       return `${actor}: ${entry.action}`
   }

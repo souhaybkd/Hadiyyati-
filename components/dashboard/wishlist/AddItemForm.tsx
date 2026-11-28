@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
-import { ImageIcon, ExternalLink, DollarSign, Loader2, Upload, X, AlertCircle } from "lucide-react";
+import { ImageIcon, ExternalLink, DollarSign, Loader2, Upload, X, AlertCircle, Gift, Sparkles, ChevronDown, ChevronUp, Check } from "lucide-react";
 import { 
   addWishlistItem, 
   updateWishlistItem, 
@@ -17,6 +17,7 @@ import {
 import { optimizeProductImage, validateImageFile } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { useLanguage } from "@/lib/contexts/LanguageContext";
+import { getDefaultGifts, type DefaultGift } from "@/lib/actions/default-gifts";
 
 interface AddItemFormProps {
   item?: WishlistItem;
@@ -25,12 +26,13 @@ interface AddItemFormProps {
 }
 
 export function AddItemForm({ item, onItemAdded, onClose }: AddItemFormProps) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const [formData, setFormData] = useState({
     title: '',
     product_url: '',
     image_url: '',
     price: '',
+    quantity: '1',
     description: '',
     is_public: true
   });
@@ -42,6 +44,56 @@ export function AddItemForm({ item, onItemAdded, onClose }: AddItemFormProps) {
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
+  // Suggested (default) gifts — only offered when adding a new item
+  const [defaultGifts, setDefaultGifts] = useState<DefaultGift[]>([]);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [suggestionsLoading, setSuggestionsLoading] = useState(false);
+  const [suggestionsLoaded, setSuggestionsLoaded] = useState(false);
+  const [selectedGiftId, setSelectedGiftId] = useState<string | null>(null);
+
+  const giftName = (g: DefaultGift) => (language === 'ar' && g.name_ar ? g.name_ar : g.name_en);
+  const giftDescription = (g: DefaultGift) =>
+    (language === 'ar' ? g.description_ar || g.description_en : g.description_en || g.description_ar) || '';
+
+  // Always fetch fresh when opened so admin edits show up immediately
+  const toggleSuggestions = async () => {
+    const next = !suggestionsOpen;
+    setSuggestionsOpen(next);
+    if (next) {
+      setSuggestionsLoading(true);
+      try {
+        setDefaultGifts(await getDefaultGifts());
+      } catch {
+        setDefaultGifts([]);
+      } finally {
+        setSuggestionsLoading(false);
+        setSuggestionsLoaded(true);
+      }
+    }
+  };
+
+  const applyDefaultGift = (g: DefaultGift) => {
+    // Site-relative images need the full origin so emails etc. can load them
+    const image =
+      g.image_url && g.image_url.startsWith('/') && typeof window !== 'undefined'
+        ? `${window.location.origin}${g.image_url}`
+        : g.image_url || '';
+    setFormData(prev => ({
+      ...prev,
+      title: giftName(g),
+      description: giftDescription(g),
+      price: String(g.price),
+      quantity: String(g.quantity || 1),
+      image_url: image,
+      product_url: g.product_url || '',
+    }));
+    setUploadedImage(image || null);
+    setUploadError(null);
+    setError(null);
+    setSelectedGiftId(g.id);
+    setSuggestionsOpen(false);
+  };
+
   // Initialize form with item data if editing
   useEffect(() => {
     if (item) {
@@ -50,6 +102,7 @@ export function AddItemForm({ item, onItemAdded, onClose }: AddItemFormProps) {
         product_url: item.product_url || '',
         image_url: item.image_url || '',
         price: (item.price ?? 0).toString(),
+        quantity: String(item.quantity ?? 1),
         description: item.description || '',
         is_public: item.is_public
       });
@@ -71,6 +124,7 @@ export function AddItemForm({ item, onItemAdded, onClose }: AddItemFormProps) {
       formDataObj.append('product_url', formData.product_url);
       formDataObj.append('image_url', formData.image_url);
       formDataObj.append('price', formData.price);
+      formDataObj.append('quantity', formData.quantity || '1');
       formDataObj.append('description', formData.description);
       formDataObj.append('is_public', formData.is_public.toString());
 
@@ -84,11 +138,14 @@ export function AddItemForm({ item, onItemAdded, onClose }: AddItemFormProps) {
 
       // Reset form if adding new item
       if (!item) {
+        setSelectedGiftId(null);
+        setUploadedImage(null);
         setFormData({
           title: '',
           product_url: '',
           image_url: '',
           price: '',
+          quantity: '1',
           description: '',
           is_public: true
         });
@@ -205,6 +262,72 @@ export function AddItemForm({ item, onItemAdded, onClose }: AddItemFormProps) {
   return (
     <div className="max-h-[80vh] overflow-y-auto px-2">
       <form onSubmit={handleSubmit} className="space-y-6 py-4">
+        {/* Suggested gifts picker (new items only) */}
+        {!item && (
+          <div className="rounded-lg border border-dashed border-primary/40 bg-primary/5">
+            <button
+              type="button"
+              onClick={toggleSuggestions}
+              className="w-full flex items-center justify-between gap-2 p-3 text-start"
+              aria-expanded={suggestionsOpen}
+            >
+              <span className="flex items-center gap-2 text-sm font-medium">
+                <Sparkles className="h-4 w-4 text-primary" />
+                {t('dash.suggestedTitle')}
+              </span>
+              {suggestionsOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            </button>
+
+            {suggestionsOpen && (
+              <div className="px-3 pb-3">
+                <p className="text-xs text-muted-foreground mb-3">{t('dash.suggestedHint')}</p>
+                {suggestionsLoading ? (
+                  <div className="flex justify-center py-6">
+                    <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                  </div>
+                ) : suggestionsLoaded && defaultGifts.length === 0 ? (
+                  <p className="text-sm text-muted-foreground py-2">{t('dash.suggestedEmpty')}</p>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {defaultGifts.map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => applyDefaultGift(g)}
+                        className={cn(
+                          "relative flex flex-col overflow-hidden rounded-md border bg-background text-start transition hover:border-primary hover:shadow-sm",
+                          selectedGiftId === g.id && "border-primary ring-1 ring-primary"
+                        )}
+                      >
+                        {g.image_url ? (
+                          <img src={g.image_url} alt="" className="h-20 w-full object-cover" loading="lazy" />
+                        ) : (
+                          <div className="h-20 w-full bg-muted flex items-center justify-center">
+                            <Gift className="h-6 w-6 text-muted-foreground" />
+                          </div>
+                        )}
+                        <div className="p-2">
+                          <p className="text-xs font-medium leading-snug line-clamp-2">{giftName(g)}</p>
+                          <p className="text-xs text-primary font-semibold mt-0.5">${Number(g.price).toFixed(0)}</p>
+                        </div>
+                        {selectedGiftId === g.id && (
+                          <span className="absolute top-1 end-1 rounded-full bg-primary p-0.5 text-primary-foreground">
+                            <Check className="h-3 w-3" />
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {!suggestionsOpen && selectedGiftId && (
+              <p className="px-3 pb-3 -mt-1 text-xs text-muted-foreground">{t('dash.suggestedSelected')}</p>
+            )}
+          </div>
+        )}
+
         {/* Preview Card */}
         {(formData.title || formData.image_url) && (
           <Card className="bg-muted/50">
@@ -229,7 +352,12 @@ export function AddItemForm({ item, onItemAdded, onClose }: AddItemFormProps) {
                     {formData.title || "Item title will appear here"}
                   </h4>
                   {formData.price && (
-                    <p className="text-sm font-medium text-purple-600">${formData.price}</p>
+                    <p className="text-sm font-medium text-purple-600">
+                      ${formData.price}
+                      {Number(formData.quantity) > 1 && (
+                        <span className="text-muted-foreground font-normal"> × {formData.quantity}</span>
+                      )}
+                    </p>
                   )}
                   {formData.description && (
                     <p className="text-xs text-gray-600 mt-1 line-clamp-2">{formData.description}</p>
@@ -276,6 +404,22 @@ export function AddItemForm({ item, onItemAdded, onClose }: AddItemFormProps) {
                 required
               />
             </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="quantity">{t('dash.quantity')}</Label>
+            <Input
+              id="quantity"
+              type="number"
+              inputMode="numeric"
+              step="1"
+              min="1"
+              max="999"
+              value={formData.quantity}
+              onChange={(e) => handleChange('quantity', e.target.value)}
+              placeholder="1"
+              required
+            />
           </div>
 
           <div className="space-y-2">
@@ -409,14 +553,18 @@ export function AddItemForm({ item, onItemAdded, onClose }: AddItemFormProps) {
             <Button 
               type="button" 
               variant="outline" 
-              onClick={() => setFormData({
+              onClick={() => {
+                setSelectedGiftId(null);
+                setUploadedImage(null);
+                setFormData({
                 title: '',
                 product_url: '',
                 image_url: '',
                 price: '',
+                quantity: '1',
                 description: '',
                 is_public: true
-              })}
+              })}}
               disabled={loading}
             >
               {t('dash.clear')}

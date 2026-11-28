@@ -4,6 +4,9 @@ export type AdminAuditAction =
   | 'user_role_changed'
   | 'user_status_changed'
   | 'gateway_secrets_saved'
+  | 'default_gift_created'
+  | 'default_gift_updated'
+  | 'default_gift_deleted'
 
 /** Persist an admin audit entry (never store raw secrets). */
 export async function recordAdminAudit(params: {

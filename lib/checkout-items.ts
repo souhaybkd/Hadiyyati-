@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { getGiftedUnits, remainingUnits } from '@/lib/wishlist-remaining'
 
 export type CheckoutCartItem = {
   id: string
@@ -24,14 +25,42 @@ export async function resolveCheckoutItemsFromDb(
     throw new Error('No valid wishlist items in cart')
   }
 
-  const { data: rows, error } = await supabase
+  type Row = {
+    id: string
+    title: string
+    price: number
+    image_url: string | null
+    description: string | null
+    user_id: string
+    is_purchased: boolean
+    quantity?: number | null
+  }
+  const baseColumns = 'id, title, price, image_url, description, user_id, is_purchased'
+  let { data: rows, error } = await supabase
     .from('wishlist_items')
-    .select('id, title, price, image_url, description, user_id, is_purchased')
+    .select(`${baseColumns}, quantity`)
     .in('id', ids)
+    .returns<Row[]>()
+
+  // Before wishlist_item_quantity_migration.sql runs, the column doesn't exist.
+  if (error && (error.message || '').includes('quantity')) {
+    ;({ data: rows, error } = await supabase
+      .from('wishlist_items')
+      .select(baseColumns)
+      .in('id', ids)
+      .returns<Row[]>())
+  }
 
   if (error) throw new Error('Failed to validate cart items')
 
   const byId = new Map((rows || []).map((r) => [r.id, r]))
+  const gifted = await getGiftedUnits(ids)
+
+  // Total units requested per item across the cart (same item may appear twice)
+  const requested = new Map<string, number>()
+  for (const ci of clientItems) {
+    if (ci.id) requested.set(ci.id, (requested.get(ci.id) || 0) + (ci.quantity || 1))
+  }
 
   return clientItems.map((clientItem, index) => {
     if (!clientItem.id) {
@@ -43,6 +72,13 @@ export async function resolveCheckoutItemsFromDb(
     }
     if (row.is_purchased) {
       throw new Error(`"${row.title}" is already marked as purchased`)
+    }
+    const left = remainingUnits(row, gifted)
+    if (left === 0) {
+      throw new Error(`"${row.title}" is already fully purchased`)
+    }
+    if ((requested.get(row.id) || 0) > left) {
+      throw new Error(`Only ${left} unit(s) of "${row.title}" left to gift`)
     }
     const price = Number(row.price)
     if (!Number.isFinite(price) || price <= 0) {

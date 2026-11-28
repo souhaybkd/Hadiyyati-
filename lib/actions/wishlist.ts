@@ -2,6 +2,7 @@
 
 import { createSupabaseServerClient } from '@/lib/supabase-server'
 import { createSupabaseServiceClient } from '@/lib/supabase-service'
+import { withRemainingUnits } from '@/lib/wishlist-remaining'
 import { revalidatePath } from 'next/cache'
 import { deleteStorageFile, extractFilePathFromUrl, extractBackgroundFilePathFromUrl } from '@/lib/supabase-admin'
 
@@ -34,6 +35,9 @@ export type WishlistItem = {
   created_at: string;
   updated_at: string;
   sort_order: number | null;
+  quantity?: number | null;
+  /** Units still available to gift (public wishlist only). */
+  remaining_quantity?: number;
 }
 
 export type WishlistWithProfile = {
@@ -230,7 +234,7 @@ export async function getPublicWishlist(userId: string): Promise<WishlistWithPro
     return { profile, items: [] }
   }
 
-  return { profile, items: sortWishlistItems(items || []) }
+  return { profile, items: await withRemainingUnits(sortWishlistItems(items || [])) }
 }
 
 // Get public wishlist by username
@@ -263,10 +267,25 @@ export async function getPublicWishlistByUsername(username: string): Promise<Wis
     return { profile, items: [] }
   }
 
-  return { profile, items: sortWishlistItems(items || []) }
+  return { profile, items: await withRemainingUnits(sortWishlistItems(items || [])) }
 }
 
 // Add new wishlist item
+function parseQuantity(value: FormDataEntryValue | null): number {
+  const n = Math.floor(Number(value))
+  if (!Number.isFinite(n) || n < 1) return 1
+  return Math.min(n, 999)
+}
+
+// True when the DB has not had wishlist_item_quantity_migration.sql applied yet.
+function isMissingQuantityColumn(error: { code?: string; message?: string } | null) {
+  if (!error) return false
+  return (
+    (error.code === 'PGRST204' || error.code === '42703') &&
+    (error.message || '').includes('quantity')
+  )
+}
+
 export async function addWishlistItem(formData: FormData) {
   const supabase = await createSupabaseServerClient()
   
@@ -281,6 +300,7 @@ export async function addWishlistItem(formData: FormData) {
   const image_url = formData.get('image_url') as string
   const price = formData.get('price') as string
   const is_public = formData.get('is_public') === 'true'
+  const quantity = parseQuantity(formData.get('quantity'))
 
   if (!title || !price) {
     throw new Error('Title and price are required')
@@ -296,18 +316,25 @@ export async function addWishlistItem(formData: FormData) {
 
   const nextSortOrder = (lastItem?.sort_order ?? -1) + 1
 
-  const { error } = await supabase
+  const newItem = {
+    user_id: user.id,
+    title,
+    description: description || null,
+    product_url: product_url || null,
+    image_url: image_url || null,
+    price: parseFloat(price),
+    is_public,
+    sort_order: nextSortOrder,
+  }
+
+  let { error } = await supabase
     .from('wishlist_items')
-    .insert({
-      user_id: user.id,
-      title,
-      description: description || null,
-      product_url: product_url || null,
-      image_url: image_url || null,
-      price: parseFloat(price),
-      is_public,
-      sort_order: nextSortOrder
-    })
+    .insert({ ...newItem, quantity })
+
+  if (isMissingQuantityColumn(error)) {
+    console.warn('wishlist_items.quantity missing — run wishlist_item_quantity_migration.sql')
+    ;({ error } = await supabase.from('wishlist_items').insert(newItem))
+  }
 
   if (error) {
     console.error('Error adding wishlist item:', error)
@@ -333,6 +360,7 @@ export async function updateWishlistItem(itemId: string, formData: FormData) {
   const image_url = formData.get('image_url') as string
   const price = formData.get('price') as string
   const is_public = formData.get('is_public') === 'true'
+  const quantity = parseQuantity(formData.get('quantity'))
 
   if (!title || !price) {
     throw new Error('Title and price are required')
@@ -349,17 +377,24 @@ export async function updateWishlistItem(itemId: string, formData: FormData) {
     throw new Error('Item not found or unauthorized')
   }
 
-  const { error } = await supabase
+  const changes = {
+    title,
+    description: description || null,
+    product_url: product_url || null,
+    image_url: image_url || null,
+    price: parseFloat(price),
+    is_public,
+  }
+
+  let { error } = await supabase
     .from('wishlist_items')
-    .update({
-      title,
-      description: description || null,
-      product_url: product_url || null,
-      image_url: image_url || null,
-      price: parseFloat(price),
-      is_public
-    })
+    .update({ ...changes, quantity })
     .eq('id', itemId)
+
+  if (isMissingQuantityColumn(error)) {
+    console.warn('wishlist_items.quantity missing — run wishlist_item_quantity_migration.sql')
+    ;({ error } = await supabase.from('wishlist_items').update(changes).eq('id', itemId))
+  }
 
   if (error) {
     console.error('Error updating wishlist item:', error)

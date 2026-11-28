@@ -80,7 +80,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error: message,
-          errorKey: isPurchased ? 'checkout.errPurchased' : 'checkout.errInvalidItem',
+          errorKey: isPurchased
+            ? 'checkout.errPurchased'
+            : message.includes('left to gift')
+              ? 'checkout.errNotEnoughUnits'
+              : 'checkout.errInvalidItem',
+          errorVars: { titles: message.match(/"([^"]+)"/)?.[1] ?? '' },
         },
         { status: 400 }
       )

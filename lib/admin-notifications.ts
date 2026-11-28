@@ -86,3 +86,68 @@ export async function notifyAdminOfKycStart({
     console.error('Admin KYC notification failed:', error)
   }
 }
+
+/** Email the admin inbox when a payment completes and an order is created. */
+export async function notifyAdminOfTransaction({
+  orderId,
+  paymentRef,
+  amount,
+  currency,
+  buyerEmail,
+  buyerName,
+  isGift,
+  recipientIds,
+  items,
+}: {
+  orderId: string
+  paymentRef: string
+  amount: number
+  currency: string
+  buyerEmail: string
+  buyerName?: string | null
+  isGift: boolean
+  recipientIds: string[]
+  items: Array<{ title: string; price: number; quantity: number }>
+}): Promise<void> {
+  try {
+    const gateway = paymentRef.startsWith('whish_') ? 'Whish' : 'Stripe (card)'
+    const total = `${Number(amount).toFixed(2)} ${(currency || '').toUpperCase()}`
+
+    let recipients = '—'
+    if (recipientIds.length > 0) {
+      const service = createSupabaseServiceClient()
+      const { data } = await service
+        .from('profiles')
+        .select('id, username, full_name')
+        .in('id', recipientIds)
+      recipients =
+        (data || [])
+          .map((p: { username?: string | null; full_name?: string | null; id: string }) =>
+            p.username ? `@${p.username}${p.full_name ? ` (${p.full_name})` : ''}` : p.id
+          )
+          .join(', ') || recipientIds.join(', ')
+    }
+
+    const itemList =
+      items.map((i) => `${i.title} ×${i.quantity || 1} — ${Number(i.price).toFixed(2)}`).join('; ') || '—'
+
+    await sendAdminNotificationEmail({
+      subject: `New transaction: ${total} via ${gateway}`,
+      heading: 'New transaction on Hadiyyati',
+      rows: [
+        ['Amount', total],
+        ['Payment method', gateway],
+        ['Buyer', buyerName ? `${buyerName} <${buyerEmail || '—'}>` : buyerEmail || '—'],
+        ['Gift', isGift ? 'Yes' : 'No'],
+        ['Recipient', recipients],
+        ['Items', itemList],
+        ['Order ID', orderId],
+        ['Payment reference', paymentRef],
+        ['Time', new Date().toUTCString()],
+      ],
+      link: { label: 'Open admin dashboard', href: `${getEmailSiteUrl()}/admin` },
+    })
+  } catch (error) {
+    console.error('Admin transaction notification failed:', error)
+  }
+}

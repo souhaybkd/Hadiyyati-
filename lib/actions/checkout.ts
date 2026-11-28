@@ -4,6 +4,7 @@ import { createSupabaseServerClient } from '@/lib/supabase-server'
 import { createSupabaseServiceClient } from '@/lib/supabase-service'
 import { revalidatePath } from 'next/cache'
 import { prepareGiftNotificationData, sendGiftNotificationEmails } from '@/lib/email-notifications'
+import { notifyAdminOfTransaction } from '@/lib/admin-notifications'
 
 export type Order = {
   id: string
@@ -134,6 +135,19 @@ export async function createOrder(
     console.error('Error creating order items:', itemsError)
     throw new Error('Failed to create order items')
   }
+
+  // Let the admin know a payment went through (runs once per new order)
+  await notifyAdminOfTransaction({
+    orderId: order.id,
+    paymentRef: stripeSessionId,
+    amount: totalAmount,
+    currency,
+    buyerEmail: customerEmail,
+    buyerName,
+    isGift,
+    recipientIds: ownerIds,
+    items,
+  })
 
   // Note: Items are no longer automatically marked as purchased
   // The wishlist owner can manually mark items as purchased in their dashboard

@@ -18,6 +18,7 @@ import {
   Database,
   CreditCard,
   ShieldCheck,
+  Gift,
 } from 'lucide-react'
 
 import { LanguageToggle } from '@/components/shared'
@@ -30,6 +31,7 @@ const adminNavigation = [
   { key: 'admin.orders', tab: 'orders', icon: ShoppingCart },
   { key: 'admin.transactions', tab: 'transactions', icon: DollarSign },
   { key: 'admin.notifications', tab: 'notifications', icon: Bell },
+  { key: 'admin.defaultGifts', tab: 'default-gifts', icon: Gift },
   { key: 'admin.payments', tab: 'payments', icon: CreditCard },
   { key: 'admin.settings', tab: 'settings', icon: Settings },
 ]

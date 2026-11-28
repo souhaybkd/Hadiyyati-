@@ -8,6 +8,7 @@ import { TransactionManagement } from "@/components/dashboard/admin/TransactionM
 import { NotificationManagement } from "@/components/dashboard/admin/NotificationManagement";
 import { PlatformSettings } from "@/components/dashboard/admin/PlatformSettings";
 import { PaymentGatewaySettings } from "@/components/dashboard/admin/PaymentGatewaySettings";
+import { DefaultGiftsManagement } from "@/components/dashboard/admin/DefaultGiftsManagement";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { Loader2 } from "lucide-react";
@@ -30,6 +31,8 @@ function AdminDashboardContent() {
         return <TransactionManagement />;
       case "notifications":
         return <NotificationManagement />;
+      case "default-gifts":
+        return <DefaultGiftsManagement />;
       case "payments":
         return <PaymentGatewaySettings />;
       case "settings":
