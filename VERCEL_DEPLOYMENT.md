@@ -11,6 +11,11 @@ Add these in **Project Settings → Environment Variables**:
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` - Your Supabase anonymous key
 - `SUPABASE_SERVICE_ROLE_KEY` - Your Supabase service role key (server-side only)
 
+#### Google sign-in (Production only)
+- `GOOGLE_CLIENT_ID` - Same OAuth client ID as in Supabase's Google provider
+- `GOOGLE_CLIENT_SECRET` - Its client secret (server-side only)
+- In Google Cloud, add `https://www.hadiyyati.me/auth/google/callback` to Authorized redirect URIs
+
 #### Stripe
 - `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` - Your Stripe publishable key
 - `STRIPE_SECRET_KEY` - Your Stripe secret key (server-side only)

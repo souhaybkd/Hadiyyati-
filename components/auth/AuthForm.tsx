@@ -211,31 +211,11 @@ export function AuthForm() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [username])
 
-    const handleGoogleLogin = async () => {
+    const handleGoogleLogin = () => {
         setIsLoading(true)
         setError('')
-        
-        try {
-            // Use environment variable if available, otherwise fall back to window.location.origin
-            const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || (typeof window !== 'undefined' ? window.location.origin : '')
-            const redirectUrl = `${siteUrl}/auth/callback?next=/dashboard`
-            
-            const { error } = await supabase.auth.signInWithOAuth({
-                provider: 'google',
-                options: {
-                    redirectTo: redirectUrl
-                }
-            })
-            
-            if (error) {
-                setError(error.message)
-                setIsLoading(false)
-            }
-            // If successful, user will be redirected, so we don't set loading to false
-        } catch (error) {
-            setError(t('auth.failed'))
-            setIsLoading(false)
-        }
+        // Full page navigation: the route redirects to Google
+        window.location.href = '/auth/google'
     }
 
     if (mode === 'forgot') {
